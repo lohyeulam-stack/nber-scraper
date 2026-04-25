@@ -1,0 +1,11 @@
+papers/
+md_files/
+output/
+*.pdf
+*.png
+*.csv
+__pycache__/
+*.pyc
+.venv/
+venv/
+.env
