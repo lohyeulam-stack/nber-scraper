@@ -1,35 +1,88 @@
-# NBER Working Papers Scraper
-
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/)
-
-A two-step scraper to bulk-download [NBER Working Papers](https://www.nber.org/papers) as PDFs — request papers via NBER's email delivery service, then automatically fetch the attachments from your inbox via IMAP.
+<p align="center">
+  <h1 align="center">NBER Working Papers Scraper</h1>
+  <p align="center">
+    Bulk-download NBER Working Papers via their official email delivery service.<br/>
+    No paywall bypass. No browser automation. Just HTTP + IMAP.
+  </p>
+  <p align="center">
+    <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="MIT License"></a>
+    <a href="https://www.python.org/"><img src="https://img.shields.io/badge/python-3.11+-blue.svg" alt="Python 3.11+"></a>
+    <a href="https://www.nber.org/papers"><img src="https://img.shields.io/badge/source-nber.org-green.svg" alt="NBER"></a>
+  </p>
+</p>
 
 ---
 
-## Table of Contents
+## Overview
 
-- [How It Works](#how-it-works)
-- [Why Email-Based?](#why-email-based)
-- [Prerequisites](#prerequisites)
-- [Installation](#installation)
-- [Configuration](#configuration)
-- [Usage](#usage)
-- [Output Structure](#output-structure)
-- [Technical Notes](#technical-notes)
-- [License](#license)
+[NBER](https://www.nber.org/) (National Bureau of Economic Research) publishes thousands of influential working papers every year. While direct PDF downloads require institutional access, NBER offers a **free email delivery service** — submit your `.edu` email and a paper ID, and they'll send you the full PDF as an attachment.
+
+This scraper automates both sides of that exchange:
+
+```
+nber_request.py          download_from_mail.py
+       │                          │
+       ▼                          ▼
+┌─────────────┐  email   ┌──────────────┐
+│  NBER API   │ ──────>  │  Your Inbox  │
+│  (request)  │  w/ PDF  │  (IMAP)      │
+└─────────────┘          └──────┬───────┘
+                                │
+                                ▼
+                          papers/*.pdf
+```
+
+---
+
+## Features
+
+| | Feature | Details |
+|---|---------|---------|
+| 1 | **Auto-discovery** | Queries NBER's API for the latest papers, prioritizes new-this-week releases |
+| 2 | **Batch request** | Sends PDF delivery requests in one run — no manual form filling |
+| 3 | **IMAP download** | Connects to any email provider (Gmail, Outlook, university mail) via IMAP SSL |
+| 4 | **Incremental** | Skips already-downloaded papers; only processes unread emails |
+| 5 | **Auto mark-as-read** | Marks processed emails as read so re-runs don't re-download |
+| 6 | **No secrets in code** | Email credentials loaded from environment variables |
+| 7 | **Zero dependencies on browsers** | Pure Python — `requests` + `imaplib` (stdlib) |
+
+---
+
+## Quick Start
+
+```bash
+git clone https://github.com/lohyeulam-stack/nber-scraper.git
+cd nber-scraper
+pip install requests
+```
+
+**1. Configure your email** in `nber_request.py`:
+
+```python
+EDU_EMAIL = "your_email@university.edu"
+```
+
+**2. Set IMAP credentials** as environment variables:
+
+```bash
+export NBER_EMAIL="your_email@university.edu"
+export NBER_PASSWORD="your_app_password"
+export NBER_IMAP_SERVER="imap.gmail.com"   # optional, this is the default
+```
+
+**3. Run:**
+
+```bash
+python nber_request.py        # request papers from NBER
+# wait 2-5 minutes for emails to arrive...
+python download_from_mail.py  # download PDFs from your inbox
+```
 
 ---
 
 ## How It Works
 
-NBER provides a free email delivery service for working papers: submit a paper ID and your `.edu` email address at `back.nber.org/email_paper/`, and they send the full PDF as an attachment. This scraper automates both sides of that exchange.
-
-### Step 1: Request papers (`nber_request.py`)
-
-1. Queries the NBER public API to get the latest working paper listing
-2. Filters for **new-this-week** papers (falls back to the 10 most recent if none)
-3. Sends a POST request to `back.nber.org/email_paper/` for each paper, triggering NBER's email delivery
+### Step 1: Request Papers (`nber_request.py`)
 
 ```
 NBER Working Papers Email Requester
@@ -42,17 +95,20 @@ Will request:  12
 ----------------------------------------
 [1] OK: w34907 - The Macroeconomic Effects of...
 [2] OK: w34906 - Immigration and Labor Market...
+[3] OK: w34905 - Trade Policy Uncertainty and...
 ...
 Done! Success: 12/12
 Check your email for the PDFs.
 ```
 
-### Step 2: Download from email (`download_from_mail.py`)
+**What happens under the hood:**
 
-1. Connects to your IMAP mailbox via SSL
-2. Searches for **unread** emails from `nber.org`
-3. Extracts PDF attachments and saves them to `papers/`
-4. Marks processed emails as read
+1. `GET` the NBER public API → returns JSON with paper IDs, titles, and `newthisweek` flag
+2. Filter for new-this-week papers (fallback: 10 most recent)
+3. For each paper, `POST` to `back.nber.org/email_paper/` with the paper ID and your `.edu` email
+4. NBER's server queues the PDF delivery — you'll receive it in 1–5 minutes
+
+### Step 2: Download from Email (`download_from_mail.py`)
 
 ```
 NBER PDF Downloader (IMAP)
@@ -67,140 +123,162 @@ Found 15 unread emails, searching for NBER papers...
 
 [w34907]  [OK] w34907 - 2.1 MB
 [w34906]  [OK] w34906 - 1.8 MB
+[w34905]  [OK] w34905 - 3.2 MB
 ...
 Done! Downloaded: 12 papers
 ```
 
----
+**What happens under the hood:**
 
-## Why Email-Based?
-
-NBER papers are behind a paywall — direct PDF URLs require institutional access or a subscription. However, NBER offers **free email delivery** to `.edu` addresses. This scraper leverages that official channel:
-
-- **No paywall bypass** — uses NBER's own intended delivery mechanism
-- **No browser automation** — pure HTTP requests + IMAP
-- **Respects rate limits** — 2-second delay between requests by default
-- **Institutional access only** — requires a valid `.edu` email
+1. Connect to IMAP server via SSL
+2. Search for `UNSEEN` (unread) emails
+3. Filter for emails where `From` contains `nber.org`
+4. Walk MIME parts, extract `application/pdf` attachments
+5. Save to `papers/{paper_id}_{filename}.pdf`
+6. Mark email as `\Seen` after successful download
 
 ---
 
-## Prerequisites
-
-- Python 3.11+
-- A valid `.edu` email address (required by NBER's email service)
-- IMAP access to your email account
-
-### Gmail users
-
-If using Gmail, you'll need to generate an [App Password](https://support.google.com/accounts/answer/185833) (regular password won't work with 2FA enabled).
-
-### Enterprise / university email
-
-Check with your IT department for the correct IMAP server hostname and port.
-
----
-
-## Installation
-
-```bash
-git clone https://github.com/lohyeulam-stack/nber-scraper.git
-cd nber-scraper
-pip install requests pypdf
-```
-
----
-
-## Configuration
+## Configuration Reference
 
 ### `nber_request.py`
 
-Edit the config block at the top of the file:
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `EDU_EMAIL` | `""` | Your institutional `.edu` email address |
+| `MAX_PAPERS` | `20` | Maximum papers to fetch from the API listing |
+| `DELAY` | `2.0` | Seconds between email requests (be respectful) |
 
-```python
-EDU_EMAIL  = "your_email@university.edu"   # must be an .edu address
-MAX_PAPERS = 20                            # max papers to fetch from listing
-DELAY      = 2.0                           # seconds between requests
-```
+### `download_from_mail.py` (environment variables)
 
-### `download_from_mail.py`
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `NBER_EMAIL` | — | Your email address (same as `EDU_EMAIL`) |
+| `NBER_PASSWORD` | — | Email password or app-specific password |
+| `NBER_IMAP_SERVER` | `imap.gmail.com` | IMAP server hostname |
+| `NBER_IMAP_PORT` | `993` | IMAP SSL port |
 
-Credentials are read from **environment variables** (never hardcode passwords):
+<details>
+<summary><strong>Environment variable setup examples</strong></summary>
 
+**Linux / macOS (bash):**
 ```bash
-# Linux / macOS
-export NBER_EMAIL="your_email@university.edu"
-export NBER_PASSWORD="your_password_or_app_password"
-export NBER_IMAP_SERVER="imap.gmail.com"    # optional, default: imap.gmail.com
-export NBER_IMAP_PORT="993"                 # optional, default: 993
+export NBER_EMAIL="user@university.edu"
+export NBER_PASSWORD="your_app_password"
+export NBER_IMAP_SERVER="imap.gmail.com"
+```
 
-# Windows (PowerShell)
-$env:NBER_EMAIL = "your_email@university.edu"
-$env:NBER_PASSWORD = "your_password_or_app_password"
+**Windows (PowerShell):**
+```powershell
+$env:NBER_EMAIL = "user@university.edu"
+$env:NBER_PASSWORD = "your_app_password"
 $env:NBER_IMAP_SERVER = "imap.gmail.com"
-$env:NBER_IMAP_PORT = "993"
 ```
 
-Or create a `.env` file (gitignored by default):
+**Windows (CMD):**
+```cmd
+set NBER_EMAIL=user@university.edu
+set NBER_PASSWORD=your_app_password
+set NBER_IMAP_SERVER=imap.gmail.com
+```
+
+**`.env` file** (gitignored by default):
+```
+NBER_EMAIL=user@university.edu
+NBER_PASSWORD=your_app_password
+NBER_IMAP_SERVER=imap.gmail.com
+```
+
+</details>
+
+---
+
+## Email Provider Setup
+
+### Gmail
+
+Gmail requires an **App Password** if you have 2FA enabled (which you should):
+
+1. Go to [Google App Passwords](https://myaccount.google.com/apppasswords)
+2. Generate a new app password for "Mail"
+3. Use the generated 16-character password as `NBER_PASSWORD`
 
 ```
-NBER_EMAIL=your_email@university.edu
-NBER_PASSWORD=your_password
 NBER_IMAP_SERVER=imap.gmail.com
 NBER_IMAP_PORT=993
 ```
 
----
+### Outlook / Hotmail
 
-## Usage
-
-```bash
-# Step 1 — request papers from NBER (sends emails)
-python nber_request.py
-
-# Step 2 — wait a few minutes for emails to arrive, then download
-python download_from_mail.py
+```
+NBER_IMAP_SERVER=outlook.office365.com
+NBER_IMAP_PORT=993
 ```
 
-**Typical workflow:** Run step 1, wait 2–5 minutes for NBER's servers to send the emails, then run step 2.
+### University / Enterprise Email
 
-Both scripts are **incremental** — already-downloaded papers are skipped, and only unread emails are processed.
+Check with your IT department for the correct IMAP hostname. Common patterns:
+- `imap.mail.university.edu`
+- `imaphz.qiye.163.com` (NetEase Enterprise)
+- `imap.exmail.qq.com` (Tencent Enterprise)
 
 ---
 
-## Output Structure
+## Output
 
 ```
 papers/
-  w34907_w34907.pdf
-  w34906_w34906.pdf
-  w34905_w34905.pdf
+  w34907_w34907.pdf     # 2.1 MB
+  w34906_w34906.pdf     # 1.8 MB
+  w34905_w34905.pdf     # 3.2 MB
   ...
 ```
 
-Each PDF is named `{paper_id}_{original_filename}.pdf`.
+---
+
+## Technical Details
+
+| Component | Details |
+|-----------|---------|
+| **Paper listing API** | `GET https://www.nber.org/api/v1/working_page_listing/contentType/working_paper/_/_/search?limit=N&sort=date_desc` |
+| **Email request endpoint** | `POST https://back.nber.org/email_paper/` with form fields: `email`, `paper` (e.g. `w34907`), `submit` |
+| **New-this-week detection** | API response includes `newthisweek: true/false` per paper |
+| **IMAP filter** | `UNSEEN` search → filter `From` header for `nber.org` |
+| **MIME handling** | Walks multipart messages, extracts `application/pdf` parts, handles RFC 2047 encoded filenames |
+| **Idempotency** | Downloaded files are never overwritten; processed emails are marked as read |
 
 ---
 
-## Technical Notes
+## FAQ
 
-- **NBER API endpoint:** `https://www.nber.org/api/v1/working_page_listing/contentType/working_paper/_/_/search` — returns JSON with paper metadata, supports `limit` and `sort` parameters.
-- **Email request endpoint:** `https://back.nber.org/email_paper/` — accepts POST with `email`, `paper` (e.g. `w34907`), and `submit` fields.
-- **New-this-week filter:** The API response includes a `newthisweek` boolean field. The scraper prioritizes these papers; if none are new, it falls back to the most recent 10.
-- **IMAP search:** Uses `UNSEEN` filter so re-runs only process new emails. Successfully downloaded emails are marked as `\Seen`.
-- **Rate limiting:** Default 2-second delay between email requests. Be respectful — NBER is a research institution, not a CDN.
+**Q: Do I need an `.edu` email?**
+A: Yes. NBER's email delivery service is designed for academic users. It may reject non-institutional addresses.
+
+**Q: How many papers can I request at once?**
+A: The default is 20 per run. NBER doesn't enforce a strict limit, but be reasonable — they're a research institution, not a CDN. The built-in 2-second delay between requests is there for a reason.
+
+**Q: The emails haven't arrived yet?**
+A: Wait 2–5 minutes. NBER's email queue can be slow during peak hours. If they still haven't arrived after 10 minutes, check your spam folder.
+
+**Q: Can I use this with a non-Gmail provider?**
+A: Yes — any email provider with IMAP SSL support works. Just set the `NBER_IMAP_SERVER` and `NBER_IMAP_PORT` environment variables.
+
+**Q: Is this legal?**
+A: This tool uses NBER's own official email delivery mechanism. It automates what you would otherwise do manually on their website. Please respect their terms of service and only download papers you need for research.
 
 ---
 
 ## Disclaimer
 
-This tool uses NBER's official email delivery service, which is intended for individual academic use. Please:
+This tool automates NBER's official, free email delivery service for academic users. Please:
 
 - Only use with a valid institutional (`.edu`) email
-- Do not bulk-download more papers than you need for research
-- Respect NBER's terms of service
+- Don't bulk-download more papers than you need
+- Respect the built-in rate limits
+- Comply with NBER's [terms of service](https://www.nber.org/terms-of-service)
 
 ---
 
 ## License
 
-[MIT](LICENSE) — free to use, modify, and distribute.
+[MIT](LICENSE)
